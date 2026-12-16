@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Privacy guarantee: this policy forbids the page from making ANY network request
+     (no fetch/XHR/WebSocket/beacons, no external scripts, fonts or images).
+     Your HAR file can only ever be read by your own browser. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="description" content="Free, private HAR file splitter. Split large .har network logs into smaller valid HAR files directly in your browser. Nothing is uploaded or stored.">
+<title>HAR Splitter — Split large HAR files privately in your browser</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%82%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: light dark; --accent:#2563eb; --ok:#16a34a; --border:rgba(127,127,127,.35); --soft:rgba(37,99,235,.08); }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:Canvas; color:CanvasText; }
+  main { width:min(850px, calc(100% - 32px)); margin:40px auto; }
+  header { margin-bottom:20px; }
+  h1 { margin:0 0 6px; font-size:clamp(26px,4vw,36px); }
+  h2 { margin:0 0 10px; font-size:18px; }
+  .muted { color:GrayText; }
+  .badge { display:inline-flex; align-items:center; gap:6px; margin-top:12px; padding:6px 12px; border-radius:99px; background:rgba(22,163,74,.12); color:var(--ok); font-size:13px; font-weight:600; }
+  .panel { border:1px solid var(--border); border-radius:16px; padding:22px; margin:16px 0; }
+  .drop { display:block; border:2px dashed var(--border); border-radius:12px; padding:28px 16px; text-align:center; cursor:pointer; transition:border-color .15s, background .15s; }
+  .drop:hover, .drop.dragover { border-color:var(--accent); background:var(--soft); }
+  .drop input { display:block; max-width:100%; margin:12px auto 0; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:18px; }
+  label { display:block; font-weight:600; margin-bottom:7px; }
+  .modes { display:flex; gap:18px; flex-wrap:wrap; margin-top:18px; }
+  .modes label { display:flex; align-items:center; gap:6px; font-weight:500; margin:0; cursor:pointer; }
+  input[type=text], input[type=number] { width:100%; padding:11px 12px; border:1px solid var(--border); border-radius:9px; background:Canvas; color:CanvasText; font:inherit; }
+  .hint { font-size:12px; color:GrayText; margin-top:5px; }
+  button { border:0; border-radius:9px; background:var(--accent); color:white; font:600 15px system-ui; padding:12px 18px; cursor:pointer; }
+  button.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .primary { width:100%; margin-top:18px; }
+  .status { margin-top:14px; white-space:pre-wrap; }
+  .progress { height:8px; border-radius:99px; background:var(--border); overflow:hidden; margin-top:12px; }
+  .bar { height:100%; width:0; background:var(--accent); transition:width .15s; }
+  .results-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px; }
+  .results-head h2 { margin:0; }
+  .result { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid var(--border); }
+  .result:last-child { border-bottom:0; }
+  .result strong { word-break:break-all; }
+  .result small { display:block; color:GrayText; }
+  .result button { padding:8px 12px; font-size:13px; white-space:nowrap; }
+  .notice { font-size:13px; color:GrayText; }
+  .error { color:#dc2626; }
+  .warn { color:#d97706; }
+  .privacy ul { margin:8px 0 0; padding-left:20px; }
+  .privacy li { margin:4px 0; }
+  footer { text-align:center; font-size:13px; color:GrayText; margin:28px 0 8px; }
+  footer a { color:var(--accent); }
+  @media(max-width:600px) { .grid { grid-template-columns:1fr; } .result { align-items:flex-start; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>HAR Splitter</h1>
+    <div class="muted">Split large HAR network logs into smaller, valid HAR files that you can open, share or attach.</div>
+    <div class="badge">🔒 100% in your browser · Nothing is uploaded or stored</div>
+  </header>
+
+  <section class="panel">
+    <label class="drop" id="drop" for="file">
+      <strong>Drop a HAR file here, or click to select</strong>
+      <div class="muted">The file is read by your browser only. It never leaves your device.</div>
+      <input id="file" type="file" accept=".har,application/json">
+    </label>
+    <div id="fileInfo" class="muted status">No file selected.</div>
+
+    <div class="modes" role="radiogroup" aria-label="Split mode">
+      <label><input type="radio" name="mode" value="count" checked> Split into a number of parts</label>
+      <label><input type="radio" name="mode" value="size"> Split by maximum size per part</label>
+    </div>
+
+    <div class="grid">
+      <div>
+        <label for="outputName">Output file name</label>
+        <input id="outputName" type="text" value="har_split" maxlength="100" placeholder="e.g. checkout_flow">
+      </div>
+      <div id="countField">
+        <label for="chunks">Number of parts</label>
+        <input id="chunks" type="number" min="1" max="100" value="3">
+        <div class="hint">Entries are divided evenly (1–100 parts).</div>
+      </div>
+      <div id="sizeField" hidden>
+        <label for="maxSize">Maximum size per part (MB)</label>
+        <input id="maxSize" type="number" min="1" max="2000" step="1" value="25">
+        <div class="hint">Useful for upload limits (e.g. email, support tickets). Sizes are approximate.</div>
+      </div>
+    </div>
+    <button id="splitBtn" class="primary" disabled>Split HAR file</button>
+    <div class="progress" aria-label="Progress"><div class="bar" id="bar"></div></div>
+    <div id="status" class="status muted" role="status" aria-live="polite"></div>
+  </section>
+
+  <section class="panel" id="resultsPanel" hidden>
+    <div class="results-head">
+      <h2>Split files</h2>
+      <button id="downloadAll" class="secondary">Download all</button>
+    </div>
+    <div id="results"></div>
+    <p class="notice">Each file is a complete HAR document that can be imported into Chrome/Edge/Firefox DevTools, Charles, Fiddler and similar tools. If your browser asks to allow multiple downloads, choose Allow.</p>
+  </section>
+
+  <section class="panel privacy">
+    <h2>🔒 Your privacy</h2>
+    <p class="notice" style="margin:0">HAR files often contain cookies, auth tokens and personal data, so this tool is built to never see them:</p>
+    <ul class="notice">
+      <li><strong>No uploads.</strong> Your file is processed entirely by JavaScript running in your own browser.</li>
+      <li><strong>No storage.</strong> Nothing is saved on any server, database, cookie or local storage. Close the tab and everything is gone.</li>
+      <li><strong>No tracking.</strong> No analytics, no ads, no third-party scripts.</li>
+      <li><strong>Enforced, not just promised.</strong> The page ships with a Content-Security-Policy that blocks all network requests, so the browser itself prevents any data from being sent.</li>
+      <li><strong>Works offline.</strong> Save this page (or download it from GitHub) and run it with no internet connection.</li>
+    </ul>
+    <p class="notice">Splitting keeps entries in their original order. Before sharing any HAR file, review it for sensitive data.</p>
+  </section>
+
+  <footer>
+    Open source · <a href="https://github.com/belaletech/HAR-Splitter-Cross-Platform" rel="noopener">View the source on GitHub</a>
+  </footer>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const fileInput = $('file'), drop = $('drop'), fileInfo = $('fileInfo');
+  const splitBtn = $('splitBtn'), status = $('status'), bar = $('bar');
+  const resultsPanel = $('resultsPanel'), results = $('results'), downloadAllBtn = $('downloadAll');
+  const outputName = $('outputName'), countField = $('countField'), sizeField = $('sizeField');
+  let selectedFile = null;
+  let generated = [];
+
+  const MAX_SIZE_PARTS = 500;
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const setBar = pct => { bar.style.width = pct + '%'; };
+  const setStatus = (text, cls = 'muted') => { status.textContent = text; status.className = 'status ' + cls; };
+
+  const formatBytes = bytes => {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    if (bytes < 1024 ** 3) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    return (bytes / 1024 ** 3).toFixed(2) + ' GB';
+  };
+
+  const getMode = () => document.querySelector('input[name=mode]:checked').value;
+  document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => {
+    const size = getMode() === 'size';
+    sizeField.hidden = !size;
+    countField.hidden = size;
+  }));
+
+  const clearResults = () => {
+    generated.forEach(item => URL.revokeObjectURL(item.url));
+    generated = [];
+    results.innerHTML = '';
+    resultsPanel.hidden = true;
+  };
+
+  const selectFile = file => {
+    selectedFile = file || null;
+    clearResults();
+    splitBtn.disabled = !selectedFile;
+    fileInfo.textContent = selectedFile ? `${selectedFile.name} · ${formatBytes(selectedFile.size)}` : 'No file selected.';
+    if (selectedFile) {
+      const base = selectedFile.name.replace(/\.(har|json)$/i, '').replace(/[\\/:*?"<>|]/g, '_').slice(0, 90);
+      if (base) outputName.value = base + '_split';
+    }
+    setStatus('');
+    setBar(0);
+  };
+
+  fileInput.addEventListener('change', () => selectFile(fileInput.files && fileInput.files[0]));
+
+  // Drag & drop
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('dragover'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('dragover'); }));
+  drop.addEventListener('drop', e => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) selectFile(file);
+  });
+  // Prevent the browser from opening a file dropped outside the drop zone
+  window.addEventListener('dragover', e => e.preventDefault());
+  window.addEventListener('drop', e => e.preventDefault());
+
+  // Build the output HAR text from pre-serialized entries. `entries` is always the
+  // last key of `log`, and `log` the last key of the root, so the skeleton ends in "[]}}".
+  const buildPart = (top, logRest, pages, entryStrings, entryObjs) => {
+    const log = { ...logRest };
+    if (Array.isArray(pages)) {
+      const refs = new Set(entryObjs.map(e => e && e.pageref).filter(Boolean));
+      // Keep only the pages referenced by this part (keep all if entries have no pageref)
+      log.pages = refs.size ? pages.filter(p => p && refs.has(p.id)) : pages;
+    }
+    log.entries = [];
+    const skeleton = JSON.stringify({ ...top, log });
+    return skeleton.slice(0, -3) + entryStrings.join(',') + ']}}';
+  };
+
+  splitBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+    const mode = getMode();
+    const count = Number.parseInt($('chunks').value, 10);
+    const maxMB = Number.parseFloat($('maxSize').value);
+    const name = outputName.value.trim().replace(/\.har$/i, '').replace(/[\\/:*?"<>|]/g, '_');
+
+    if (mode === 'count' && (!Number.isInteger(count) || count < 1 || count > 100)) {
+      return setStatus('Enter a number of parts between 1 and 100.', 'error');
+    }
+    if (mode === 'size' && (!Number.isFinite(maxMB) || maxMB < 1 || maxMB > 2000)) {
+      return setStatus('Enter a maximum size between 1 and 2000 MB.', 'error');
+    }
+    if (!name) return setStatus('Enter an output file name.', 'error');
+
+    splitBtn.disabled = true;
+    clearResults();
+    setStatus('Reading and parsing HAR file… Large files may take a little while.');
+    setBar(5);
+    await tick();
+
+    try {
+      let sourceText = await selectedFile.text();
+      setBar(20);
+      await tick();
+      const har = JSON.parse(sourceText);
+      sourceText = null; // free memory early
+      if (!har || typeof har !== 'object' || !har.log || typeof har.log !== 'object' || !Array.isArray(har.log.entries)) {
+        throw new Error("This doesn't look like a HAR file: expected a 'log.entries' array.");
+      }
+      const { log, ...top } = har;
+      const { entries, pages, ...logRest } = log;
+      if (entries.length === 0) throw new Error('This HAR file contains no network entries.');
+      if (mode === 'count' && count > entries.length) {
+        throw new Error(`Only ${entries.length} entries found. Choose ${entries.length} parts or fewer.`);
+      }
+
+      setStatus(`Preparing ${entries.length.toLocaleString()} entries…`);
+      // Serialize each entry once; reused for size calculation and output.
+      const serialized = new Array(entries.length);
+      for (let i = 0; i < entries.length; i++) {
+        serialized[i] = JSON.stringify(entries[i]);
+        if (i % 2000 === 0) { setBar(20 + Math.round((i / entries.length) * 30)); await tick(); }
+      }
+      setBar(50);
+
+      // Work out the [start, end) ranges for each part
+      const ranges = [];
+      let oversized = 0;
+      if (mode === 'count') {
+        const base = Math.floor(entries.length / count), rem = entries.length % count;
+        let start = 0;
+        for (let i = 0; i < count; i++) {
+          const end = start + base + (i < rem ? 1 : 0);
+          ranges.push([start, end]);
+          start = end;
+        }
+      } else {
+        const limit = maxMB * 1024 * 1024;
+        const overhead = JSON.stringify({ ...top, log: { ...logRest, pages: pages || [], entries: [] } }).length;
+        let start = 0, size = overhead;
+        for (let i = 0; i < entries.length; i++) {
+          const s = serialized[i].length + 1;
+          if (i > start && size + s > limit) {
+            ranges.push([start, i]);
+            start = i; size = overhead;
+          }
+          size += s;
+          if (overhead + s > limit) oversized++;
+        }
+        ranges.push([start, entries.length]);
+        if (ranges.length > MAX_SIZE_PARTS) {
+          throw new Error(`That would create ${ranges.length} parts. Increase the maximum size (max ${MAX_SIZE_PARTS} parts).`);
+        }
+      }
+
+      const total = ranges.length;
+      const pad = Math.max(2, String(total).length);
+      for (let i = 0; i < total; i++) {
+        const [start, end] = ranges[i];
+        const text = buildPart(top, logRest, pages, serialized.slice(start, end), entries.slice(start, end));
+        const blob = new Blob([text], { type: 'application/json' });
+        const filename = `${name}_part_${String(i + 1).padStart(pad, '0')}_of_${String(total).padStart(pad, '0')}.har`;
+        generated.push({ url: URL.createObjectURL(blob), filename, size: blob.size, entries: end - start });
+        setBar(50 + Math.round(((i + 1) / total) * 48));
+        await tick();
+      }
+
+      generated.forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'result';
+        const info = document.createElement('div');
+        const strong = document.createElement('strong');
+        strong.textContent = item.filename;
+        const small = document.createElement('small');
+        small.textContent = `${item.entries.toLocaleString()} entries · ${formatBytes(item.size)}`;
+        info.append(strong, small);
+        const button = document.createElement('button');
+        button.textContent = 'Download';
+        button.addEventListener('click', () => download(item));
+        row.append(info, button);
+        results.appendChild(row);
+      });
+      resultsPanel.hidden = false;
+      setBar(100);
+      let msg = `Done! Created ${total} HAR file${total === 1 ? '' : 's'} from ${entries.length.toLocaleString()} network entries.`;
+      if (oversized) {
+        msg += `\nNote: ${oversized} single entr${oversized === 1 ? 'y is' : 'ies are'} larger than the size limit, so some parts exceed it.`;
+        setStatus(msg, 'warn');
+      } else {
+        setStatus(msg);
+      }
+    } catch (err) {
+      setStatus(err instanceof SyntaxError
+        ? `Could not parse this file as JSON: ${err.message}`
+        : (err && err.message) || 'Something went wrong while splitting the file. The file may be too large for available memory.', 'error');
+      setBar(0);
+    } finally {
+      splitBtn.disabled = false;
+    }
+  });
+
+  const download = item => {
+    const a = document.createElement('a');
+    a.href = item.url;
+    a.download = item.filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  downloadAllBtn.addEventListener('click', async () => {
+    downloadAllBtn.disabled = true;
+    for (const item of generated) {
+      download(item);
+      await new Promise(resolve => setTimeout(resolve, 400)); // browsers throttle rapid downloads
+    }
+    downloadAllBtn.disabled = false;
+  });
+
+  window.addEventListener('beforeunload', () => generated.forEach(item => URL.revokeObjectURL(item.url)));
+})();
+</script>
+</body>
+</html>
